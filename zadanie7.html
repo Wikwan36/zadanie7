@@ -1,0 +1,626 @@
+
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live Weather Dashboard</title>
+
+<style>
+:root {
+  --bg: #0b1220;
+  --panel: #151f32;
+  --panel2: #1c2940;
+  --text: #edf3ff;
+  --muted: #91a1bb;
+  --blue: #60a5fa;
+  --border: #2b3b55;
+}
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 25px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Arial, sans-serif;
+}
+.container { max-width: 1150px; margin: auto; }
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 15px;
+  margin-bottom: 25px;
+}
+h1 { margin: 0; font-size: 27px; }
+.subtitle { color: var(--muted); margin-top: 8px; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: 20px;
+  margin-bottom: 20px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+.field { flex: 1; min-width: 160px; }
+label {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+input, select, button {
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: white;
+  font-size: 14px;
+}
+button {
+  background: #2563eb;
+  border: none;
+  cursor: pointer;
+  font-weight: bold;
+  transition: .2s;
+}
+button:hover { background: #1d4ed8; }
+button:disabled { opacity: .5; cursor: wait; }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 15px;
+  margin-bottom: 20px;
+}
+.stat {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px;
+}
+.stat .label { color: var(--muted); font-size: 13px; }
+.stat .value { font-size: 30px; font-weight: bold; margin-top: 12px; }
+.stat .icon { font-size: 24px; }
+
+.chart-wrap {
+  position: relative;
+  height: 330px;
+  width: 100%;
+}
+canvas { width: 100%; height: 100%; }
+
+.table-wrap {
+  overflow-x: auto;
+  max-height: 430px;
+  overflow-y: auto;
+}
+table { width: 100%; border-collapse: collapse; min-width: 550px; }
+th, td {
+  padding: 13px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+th {
+  color: var(--muted);
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+tr:hover td { background: var(--panel2); }
+
+.status {
+  padding: 13px;
+  border-radius: 8px;
+  margin-bottom: 15px;
+  display: none;
+  font-size: 14px;
+}
+.error { display: block; background: #451d29; color: #ffb4c0; }
+.success { display: block; background: #123b2d; color: #9af0c1; }
+.loading { display: block; background: #172f50; color: #a9d2ff; }
+
+.footer {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  margin: 25px 0;
+}
+.footer a { color: var(--blue); }
+
+@media(max-width:600px) {
+  body { padding: 13px; }
+  h1 { font-size: 22px; }
+  .stat .value { font-size: 25px; }
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<header>
+  <div>
+    <h1>🌤 Live Weather Dashboard</h1>
+    <div class="subtitle">Rzeczywiste dane pogodowe z Open-Meteo API</div>
+  </div>
+  <div id="clock" style="color:#91a1bb"></div>
+</header>
+
+<div class="panel">
+  <div class="controls">
+    <div class="field">
+      <label for="city">📍 Miasto</label>
+      <input id="city" type="text" value="Wrocław"
+             placeholder="Wpisz miasto...">
+    </div>
+
+    <div class="field">
+      <label for="days">📅 Liczba dni</label>
+      <select id="days">
+        <option value="1">1 dzień</option>
+        <option value="2">2 dni</option>
+        <option value="3">3 dni</option>
+        <option value="5">5 dni</option>
+        <option value="7" selected>7 dni</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="metric">📊 Parametr wykresu</label>
+      <select id="metric">
+        <option value="temperature_2m">Temperatura (°C)</option>
+        <option value="precipitation_probability">Opady (%)</option>
+        <option value="wind_speed_10m">Wiatr (km/h)</option>
+      </select>
+    </div>
+
+    <div class="field" style="flex:0.7">
+      <label>&nbsp;</label>
+      <button id="searchBtn" onclick="loadWeather()">Pobierz dane ↻</button>
+    </div>
+  </div>
+</div>
+
+<div id="status" class="status"></div>
+
+<div class="stats">
+  <div class="stat">
+    <div class="icon">🌡️</div>
+    <div class="label">Aktualna temperatura</div>
+    <div class="value" id="temperature">--</div>
+  </div>
+  <div class="stat">
+    <div class="icon">💧</div>
+    <div class="label">Wilgotność</div>
+    <div class="value" id="humidity">--</div>
+  </div>
+  <div class="stat">
+    <div class="icon">💨</div>
+    <div class="label">Prędkość wiatru</div>
+    <div class="value" id="wind">--</div>
+  </div>
+  <div class="stat">
+    <div class="icon">🌧️</div>
+    <div class="label">Opady</div>
+    <div class="value" id="rain">--</div>
+  </div>
+</div>
+
+<div class="panel">
+  <h3 id="chartTitle">📈 Prognoza temperatury</h3>
+  <div class="chart-wrap">
+    <canvas id="weatherChart"></canvas>
+  </div>
+</div>
+
+<div class="panel">
+  <h3>📋 Szczegółowe dane godzinowe</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Data i godzina</th>
+          <th>Temperatura</th>
+          <th>Opady</th>
+          <th>Wiatr</th>
+        </tr>
+      </thead>
+      <tbody id="weatherTable">
+        <tr><td colspan="4">Oczekiwanie na dane...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="footer">
+  Źródło danych:
+  <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo API</a>
+  · Dane pogodowe aktualizowane przez dostawcę API.
+</div>
+
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+let weatherData = null;
+let locationName = "";
+let requestController = null;
+
+const metrics = {
+  temperature_2m: {
+    title: "Prognoza temperatury",
+    unit: "°C",
+    color: "#60a5fa"
+  },
+  precipitation_probability: {
+    title: "Prawdopodobieństwo opadów",
+    unit: "%",
+    color: "#38bdf8"
+  },
+  wind_speed_10m: {
+    title: "Prędkość wiatru",
+    unit: "km/h",
+    color: "#a78bfa"
+  }
+};
+
+function showStatus(message, type) {
+  const box = $("status");
+  box.textContent = message;
+  box.className = "status " + type;
+}
+
+async function fetchJSON(url, signal) {
+  const response = await fetch(url, { signal });
+
+  if (!response.ok) {
+    throw new Error("Błąd serwera HTTP: " + response.status);
+  }
+
+  const data = await response.json();
+
+  if (data.error) {
+    throw new Error(data.reason || "API zwróciło błąd.");
+  }
+
+  return data;
+}
+
+async function loadWeather() {
+  const city = $("city").value.trim();
+  const days = Number($("days").value);
+  const button = $("searchBtn");
+
+  if (!city) {
+    showStatus("Wpisz nazwę miasta.", "error");
+    return;
+  }
+
+  if (requestController) requestController.abort();
+  requestController = new AbortController();
+  const signal = requestController.signal;
+
+  button.disabled = true;
+  showStatus("Pobieranie danych pogodowych...", "loading");
+
+  try {
+    // KROK 1: Wyszukanie współrzędnych miasta
+    const geoURL = new URL(
+      "https://geocoding-api.open-meteo.com/v1/search"
+    );
+
+    geoURL.search = new URLSearchParams({
+      name: city,
+      count: "1",
+      language: "pl",
+      format: "json"
+    });
+
+    const geo = await fetchJSON(geoURL, signal);
+
+    if (!geo.results || geo.results.length === 0) {
+      throw new Error("Nie znaleziono miasta: " + city);
+    }
+
+    const place = geo.results[0];
+    locationName = place.name +
+      (place.country ? ", " + place.country : "");
+
+    // KROK 2: Pobranie prognozy z API
+    const params = new URLSearchParams({
+      latitude: place.latitude,
+      longitude: place.longitude,
+      current: [
+        "temperature_2m",
+        "relative_humidity_2m",
+        "wind_speed_10m",
+        "precipitation"
+      ].join(","),
+      hourly: [
+        "temperature_2m",
+        "precipitation_probability",
+        "wind_speed_10m"
+      ].join(","),
+      forecast_days: String(days),
+      timezone: "auto"
+    });
+
+    const apiURL =
+      "https://api.open-meteo.com/v1/forecast?" + params;
+
+    const data = await fetchJSON(apiURL, signal);
+
+    if (!data.current || !data.hourly ||
+        !data.hourly.time?.length) {
+      throw new Error("API nie zwróciło kompletnych danych.");
+    }
+
+    weatherData = data;
+
+    updateDashboard();
+
+    showStatus(
+      "Dane pobrano pomyślnie dla: " + locationName,
+      "success"
+    );
+
+  } catch (error) {
+    if (error.name === "AbortError") return;
+
+    console.error(error);
+    showStatus(
+      "Nie udało się pobrać danych: " + error.message +
+      " Sprawdź połączenie internetowe i spróbuj ponownie.",
+      "error"
+    );
+
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function updateDashboard() {
+  const current = weatherData.current;
+
+  $("temperature").textContent =
+    current.temperature_2m + " °C";
+
+  $("humidity").textContent =
+    current.relative_humidity_2m + " %";
+
+  $("wind").textContent =
+    current.wind_speed_10m + " km/h";
+
+  $("rain").textContent =
+    current.precipitation + " mm";
+
+  updateChart();
+  updateTable();
+}
+
+function updateChart() {
+  if (!weatherData) return;
+
+  const hourly = weatherData.hourly;
+  const metric = $("metric").value;
+  const config = metrics[metric];
+
+  $("chartTitle").textContent = "📈 " + config.title;
+
+  const times = hourly.time;
+  const values = hourly[metric];
+
+  if (!values) return;
+
+  const canvas = $("weatherChart");
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(300, rect.width);
+  const height = 330;
+  const ratio = window.devicePixelRatio || 1;
+
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+
+  const left = 48;
+  const right = 18;
+  const top = 25;
+  const bottom = 45;
+
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+
+  const valid = values.filter(Number.isFinite);
+  if (!valid.length) return;
+
+  let min = Math.min(...valid);
+  let max = Math.max(...valid);
+
+  if (min === max) {
+    min -= 5;
+    max += 5;
+  }
+
+  const padding = (max - min) * 0.12;
+  min -= padding;
+  max += padding;
+
+  const x = i =>
+    left + (i / Math.max(1, values.length - 1)) * plotWidth;
+
+  const y = value =>
+    top + (max - value) / (max - min) * plotHeight;
+
+  ctx.clearRect(0, 0, width, height);
+
+  // Linie siatki i opisy osi
+  ctx.font = "11px Arial";
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#91a1bb";
+
+  for (let i = 0; i <= 4; i++) {
+    const value = min + (max - min) * i / 4;
+    const py = y(value);
+
+    ctx.strokeStyle = "#2b3b55";
+    ctx.beginPath();
+    ctx.moveTo(left, py);
+    ctx.lineTo(width - right, py);
+    ctx.stroke();
+
+    ctx.fillText(value.toFixed(1), left - 8, py + 4);
+  }
+
+  // Wypełnienie wykresu
+  ctx.beginPath();
+  values.forEach((value, i) => {
+    if (!Number.isFinite(value)) return;
+    if (i === 0) ctx.moveTo(x(i), y(value));
+    else ctx.lineTo(x(i), y(value));
+  });
+
+  ctx.lineTo(x(values.length - 1), top + plotHeight);
+  ctx.lineTo(x(0), top + plotHeight);
+  ctx.closePath();
+
+  ctx.globalAlpha = 0.15;
+  ctx.fillStyle = config.color;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Linia wykresu
+  ctx.beginPath();
+
+  values.forEach((value, i) => {
+    if (!Number.isFinite(value)) return;
+
+    if (i === 0) ctx.moveTo(x(i), y(value));
+    else ctx.lineTo(x(i), y(value));
+  });
+
+  ctx.strokeStyle = config.color;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Opisy osi X
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#91a1bb";
+
+  const step = Math.max(1, Math.floor(values.length / 8));
+
+  for (let i = 0; i < times.length; i += step) {
+    const date = new Date(times[i]);
+
+    const label =
+      date.toLocaleDateString("pl-PL", {
+        day: "2-digit",
+        month: "2-digit"
+      }) + " " +
+      date.toLocaleTimeString("pl-PL", {
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+
+    ctx.fillText(label, x(i), height - 12);
+  }
+
+  // Punkty pomiarowe
+  for (let i = 0; i < values.length; i += step) {
+    if (!Number.isFinite(values[i])) continue;
+
+    ctx.beginPath();
+    ctx.arc(x(i), y(values[i]), 3, 0, Math.PI * 2);
+    ctx.fillStyle = config.color;
+    ctx.fill();
+  }
+}
+
+function updateTable() {
+  const hourly = weatherData.hourly;
+  const tbody = $("weatherTable");
+
+  tbody.innerHTML = "";
+
+  // Tabela prezentuje wszystkie godziny wybranej prognozy
+  const fragment = document.createDocumentFragment();
+
+  hourly.time.forEach((time, i) => {
+    const row = document.createElement("tr");
+
+    const date = new Date(time);
+    const formatted = date.toLocaleString("pl-PL", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+
+    const values = [
+      formatted,
+      Number.isFinite(hourly.temperature_2m[i])
+        ? hourly.temperature_2m[i].toFixed(1) + " °C"
+        : "--",
+      hourly.precipitation_probability[i] ?? "--",
+      Number.isFinite(hourly.wind_speed_10m[i])
+        ? hourly.wind_speed_10m[i].toFixed(1) + " km/h"
+        : "--"
+    ];
+
+    values.forEach((value, index) => {
+      const cell = document.createElement("td");
+      cell.textContent = index === 2 && value !== "--"
+        ? value + " %"
+        : value;
+      row.appendChild(cell);
+    });
+
+    fragment.appendChild(row);
+  });
+
+  tbody.appendChild(fragment);
+}
+
+// Interaktywne filtry
+$("metric").addEventListener("change", updateChart);
+
+$("days").addEventListener("change", loadWeather);
+
+$("city").addEventListener("keydown", event => {
+  if (event.key === "Enter") loadWeather();
+});
+
+// Dopasowanie wykresu po zmianie wielkości okna
+window.addEventListener("resize", () => {
+  if (weatherData) updateChart();
+});
+
+// Zegar
+function updateClock() {
+  $("clock").textContent =
+    new Date().toLocaleString("pl-PL");
+}
+
+setInterval(updateClock, 1000);
+updateClock();
+
+// Pierwsze pobranie danych
+loadWeather();
+</script>
+</body>
+</html>
